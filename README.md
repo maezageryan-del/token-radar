@@ -1,124 +1,85 @@
-[![Bounty](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
-[![Rank](https://make.fun/badge/token-radar-01/maezageryan-del/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01)
-[![Reward](https://make.fun/badge/token-radar-01/maezageryan-del/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01)
+# Launch Ledger
 
-# Launch Radar — a field guide to pre-token protocols
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/maezageryan-del/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/maezageryan-del/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Launch Radar reads the sealed DefiLlama snapshot (758 protocols, as of
-2026-11-14), separates the protocols that already have a token from the ones
-that do not, prices every stand-alone pre-token protocol with a model fitted
-from the snapshot itself, and nets each one as a farming plan — expected drop
-minus gas, ramp and forgone yield — so the board answers two questions at a
-glance: what would this be worth if it launched, and is farming it worth the
-hours?
+An evidence-first pre-token radar. For every pre-token protocol in the snapshot it estimates
+**what a launch could be worth**, **how likely a token looks from peer history**, and **whether
+farming it pays after fees and carry** — and it puts every model term on trial out of sample
+before letting it move a number. Terms that fail the trial, including shuffled-growth placebos,
+are rejected in public on the dashboard.
 
-Run it with `node main.ts` (Node 22, standard library only, no network). It
-reads `/input/snapshot.json` by default (`--input <file|dir>` overrides) and
-writes `board.json`, `dashboard/` with a generated `data.js`, `screenshots/`
-and `dossier.json` to the output directory (`--output` or
-`MAKEFUN_OUTPUT_DIR`, default `/output`). Two runs are byte-identical: the
-only randomness is a seeded bootstrap.
+## Run
 
-## The universe, accounted for
+```sh
+mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json>
+```
 
-All 758 protocols land in exactly one bucket, by stated rules:
+Node 22+, standard library only, no network. Deterministic: the same snapshot produces a
+byte-identical `board.json`. Output: `board.json`, an offline `dashboard/` (open
+`dashboard/index.html`), `screenshots/`, and `dossier.json`.
 
-| Bucket | Count | Rule |
-| --- | ---: | --- |
-| Ranked | 198 | Pre-token (no gecko id, no symbol), stand-alone, positive TVL |
-| Live token | 416 | Already records a token |
-| Bridge | 43 | Category Bridge or Canonical Bridge |
-| Liquid staking or restaking | 43 | Category Liquid Staking, Liquid Restaking or Restaked BTC |
-| Exchange custody | 42 | Category CEX, or a name led by an exchange brand |
-| Versioned release | 11 | Name ends in a version marker (V2, 2.0, …) |
-| Wrapped-or-staked name | 5 | Name carries the whole word wrapped, staked or staking |
-| No positive TVL | 0 | — |
+## Methodology
 
-All 40 watchlist protocols are on the board. Total implied value across the
-198 ranked rows is $1,737,348,109.
+**Classification.** Pre-token means no gecko id and no symbol. Bridges, liquid staking,
+exchange products and versioned/wrapped names are set aside before ranking — their TVL belongs
+to a parent product or someone else's token. The remaining pre-token protocols with TVL are
+ranked and badged watchlist / off-list (above the $50m floor) / early. Every one of the 758
+snapshot protocols lands in exactly one accounting bucket on the dashboard.
 
-## The reading
+**Value if it launches.** Huber ridge regression of log10(market cap) on a size curve
+(log10 TVL, centred at $100m) plus shrunk category effects, fitted at runtime on the 94
+live-token protocols with a usable cap (bridges, liquid staking and exchanges excluded).
+Huber weights stop a few moonshot cap/TVL ratios from bending the curve; the category penalty
+shrinks thin categories toward ×1.
 
-Comparables ("comps") are the 92 traded stand-alone protocols with positive
-TVL and market cap — the same stand-alone test as the board, so bridges,
-liquid-staking books, exchange custody, versioned releases and
-wrapped/staked names never price anything. On the comps, least squares on
-log–log scale gives the size curve
+**Token odds.** Logistic ridge on 518 dated peers (327 with a token recorded): no-token age,
+size, 7d growth, category group and a parent/versioned flag. This is a peer-record rate —
+the share of comparable listed protocols that have a token — not a promise of a launch.
+Implied value = value if it launches × token odds; the board ranks by implied value.
 
-    market cap ≈ 10^(3.958 + 0.394 · log10 TVL)
+**Validation courts.** Three courts run at build time and render on the cover. Value terms are
+kept only if fold RMSE falls on both hash folds and walk-forward median miss does not worsen;
+odds terms only if Brier falls on both folds. Both courts include a shuffled-growth placebo.
+A range court measures how often held-out launch values land inside the stated P25–P75 and
+P10–P90 bands. Rank ranges and verdict stability come from 200 seeded bootstrap refits of
+both models. The dashboard also refits both models in the browser from compact inputs and
+checks its total against the board.
 
-and each pre-token protocol is read as
+**Farm economics.** Default plan: $10,000 deposit, farmers collectively receive 7.5% of
+implied value split by TVL share (floored at $50m), 12 weeks, 4% annual carry, 15 transactions
+at cheapest-chain gas, 2.75 hands-on hours. *Farm now* clears fees and carry, *Marginal* clears
+fees only, *Skip* clears neither. Each protocol gets a sensitivity matrix, break-evens, an
+exit trigger, nearest priced peers with leave-one-out misses, and an 8-step category-aware
+farm plan. Dashboard controls recompute verdicts live.
 
-    implied = curve(TVL) × (1 + clamp(7d %, −50, 100) × 0.0035)
-                        × (0.82 + 0.28 · min(age in days, 1095) / 1095)
+## Measured validation (snapshot 2026-11-14)
 
-with unknown age taken as 365 days. Category factors are computed (median
-actual/curve per category with at least 6 comps, clamped to [1/2.2, 2.2]:
-Basis Trading ×1.77, RWA ×1.66, Dexs ×1.25, Yield ×0.91, Lending ×0.61) and
-reported, but **not applied** — the ablation below says they earn nothing
-blind, so the board does not take their help.
+- 198 ranked (40 watchlist, 20 off-list, 138 early); 94 priced comps; 518 peers.
+- Value model: intercept 7.16 at $100m TVL, slope 0.42, category factors ×0.78–×1.23.
+  Walk-forward median miss 2.09×, leave-one-out 3.69×. Growth, age, chain count and the
+  placebo were rejected.
+- Token odds: fold Brier 0.183 / 0.172, AUC 0.787 / 0.824; walk-forward Brier 0.216,
+  AUC 0.757. Chain count and the placebo were rejected.
+- Range honesty: 50.0% of held-out values inside the stated 50% band, 79.2% inside the
+  stated 80% band; 49.3% within ×3.
+- Board: total implied $998m; #1 Steakhouse Financial at 61.5% odds and $39.3m implied;
+  26 of the top 40 are watchlist. Verdicts at the default plan: 6 Farm now, 168 Marginal,
+  24 Skip. The greedy $50k basket (five $10k Farm-now slots) expects about $63 net after
+  carry for 13.75 hands-on hours — small, and reported as such.
+- Verified locally: two runs produce byte-identical `board.json` and `dossier.json`; a
+  foreign-cwd run with only `MAKEFUN_INPUT_DIR`/`MAKEFUN_OUTPUT_DIR` set exits 0; the
+  browser refit of both models reproduces the board total to within 0.01%.
 
-## Validation — the full reading, held out
+## Limitations
 
-Every test prices held-out comps with the full reading (curve refit on the
-training part only; growth and maturity are fixed constants). Miss is
-max(pred/actual, actual/pred).
+Peer-record odds are not a launch promise. One snapshot cannot see points programmes, team
+intent or tokenomics. Launch values miss by roughly 2–3.7× at the median out of sample, so
+implied values are an ordering tool with wide bands, not prices. Farm maths assumes a drop
+share and TVL-share split real programmes may not follow, and gas is a per-chain estimate.
+Nothing here is financial advice.
 
-| Test | Median miss | Within ×2 | n |
-| --- | ---: | ---: | ---: |
-| Blind split (halves by slug hash, each priced by the other) | ×3.42 | 37.0% | 92 |
-| 5-fold cross-validation | ×3.28 | 35.9% | 92 |
-| Time split (fit older half by listing date, price newer) | ×2.06 | 48.6% | 35 |
-| Walk-forward (5 expanding windows, pooled) | ×2.21 | 42.0% | 50 |
-| Flat-multiple baseline (median cap/TVL, same folds) | ×4.56 | 31.5% | 92 |
+---
 
-Ablation (5-fold): full reading ×3.28 · growth off ×3.33 · maturity off
-×3.27 · category factors on ×3.25 with fewer inside ×2 (34.8% vs 35.9%).
-Growth helps a little; maturity is roughly neutral in the folds and is
-kept as a stated prior — a reading that prices a two-week-old protocol
-exactly like a three-year-old one would be hiding an assumption, not
-removing one; category factors change nothing that matters and stay out.
-
-Each board value carries a band: implied ÷/× 7.76, the pooled
-75th-percentile absolute held-out log miss from the 5-fold run — and 76.1%
-of held-out comps indeed land inside their band. Rank ranges come from 200
-bootstrap refits (resample the comps, refit, re-read the whole board):
-each row prints its p10–p90 rank and the share of refits in which its
-verdict class survives.
-
-## Farm economics
-
-At the standard $2,500 plan: the user pool is 10% of implied value
-(cautious scenario 5%); the farmed share is 25% of TVL split across wallets
-of $250; a plan's expected drop is pool × (½/wallets + ½ × capital/farmed
-TVL) — half the drop spread evenly, half pro-rata. Costs are the step count
-times gas on the protocol's cheapest listed chain (Ethereum $12, BNB Chain
-$1.20, Solana $0.40, Base $0.80, Arbitrum $0.90, Avalanche $0.70, Polygon
-$0.50, Tron $1.00, Sui $0.50, default $2.00) plus a $4.60 on/off-ramp, and
-opportunity cost at 5%/yr over a hold of clamp(730 − age/2, 90, 730) days.
-Verdicts: **FARM** when net ≥ $25 (66 rows), **THIN** when net > $0 (10),
-**SKIP** otherwise (122). The honest pattern the netting exposes: the
-biggest protocols are SKIP at this plan size — their drops are spread over
-so many wallets that forgone yield wins — while the best net per hour,
-MetalX Swap at $65/hour, sits at rank 148 by value.
-
-The detail view shows, per protocol, the line-item build-up (TVL → curve →
-growth → maturity → implied), the three nearest traded comparables by TVL,
-the farm panel with the cautious-scenario net, a sensitivity matrix (user
-shares 3.5%/7%/14% × plans $1,000/$2,500/$10,000), and 8–9 numbered farm
-steps generated from the protocol's category and chains, each with its cost
-in dollars and its time in minutes. A greedy basket over FARM rows by net
-per dollar fills a $10,000 budget with MetalX Swap, SyncSwap, Katana DEX
-and BTCFi CDP for an expected net of $1,257 over 24.2 hours.
-
-## The page
-
-`dashboard/` is a static, offline field guide — warm paper, ink, one teal
-accent, serif display type, mono figures — that renders entirely from
-`data.js` and recomputes every net at the selected plan size ($1,000 /
-$2,500 / $10,000) from the same carried fields `board.json` is written
-from, so page and board cannot drift. The board is the hero: stat strip,
-the fitted formula, the coverage bar over all 758, verdict/watchlist/
-category/chain/search filters, and a table sortable by rank, TVL, 7-day
-change, tracked age, value, net and net per hour. `#farm` opens it filtered
-to FARM sorted by net per hour; `#detail=<slug>` opens a protocol's detail.
+Entered on [make.fun](https://make.fun/bounty/token-radar-01) for the token-radar-01 bounty.
